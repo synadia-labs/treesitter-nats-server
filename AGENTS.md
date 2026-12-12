@@ -68,6 +68,14 @@ task ci:test
 
 This runs both `test` and `test:parse-examples`.
 
+## Staying in sync with nats-server
+
+The only authority on config syntax is nats-server's `conf/lex.go` and
+`conf/parse.go`. `tools/upstream-oracle` runs that parser, and
+`scripts/upstream-conformance.sh` (or `task test:upstream`) checks the grammar
+against it. `.nats-server-sync` records the nats-server commit last checked.
+To update, follow `.claude/skills/sync-with-nats-server/SKILL.md`.
+
 ## Making changes
 
 ### Grammar changes (`grammar.js` / `src/scanner.c`)

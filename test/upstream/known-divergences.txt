@@ -1,0 +1,4 @@
+# Inputs that nats-server accepts but this grammar deliberately does not.
+# One per line: "<file basename> <reason>".  Every entry needs a reason that
+# a reviewer can check against conf/lex.go.  Keep this list short: the default
+# answer to a FALSE-ERROR is to fix the grammar.

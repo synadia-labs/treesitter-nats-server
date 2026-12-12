@@ -24,3 +24,6 @@ src/*.o
 # Logs
 *.log
 .task/
+
+# upstream conformance snippets (scripts/upstream-conformance.sh)
+test/upstream/.extracted/

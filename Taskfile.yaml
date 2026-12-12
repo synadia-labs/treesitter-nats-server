@@ -89,6 +89,15 @@ tasks:
     cmds:
       - "{{.TS}} parse examples/*.conf --stat"
 
+  test:upstream:
+    desc: Check the grammar against the real nats-server parser (needs Go)
+    deps: [_check-tools, _npm-deps]
+    preconditions:
+      - sh: command -v go
+        msg: "go is not installed — needed to build tools/upstream-oracle"
+    cmds:
+      - scripts/upstream-conformance.sh {{.CLI_ARGS}}
+
   # ── Install (system) ───────────────────────────────────────────────
 
   install:
