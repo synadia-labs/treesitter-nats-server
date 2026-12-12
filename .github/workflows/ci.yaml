@@ -24,7 +24,11 @@ jobs:
           node-version-file: .tool-versions
           cache: npm
       - run: npm ci
-      - uses: tree-sitter/setup-action@eeb902ac2f1be576edc296309872cf476a209b7f # v2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/upstream-oracle/go.mod
+          cache-dependency-path: tools/upstream-oracle/go.sum
+      - uses: tree-sitter/setup-action@faab9a23fa6195da0f1cf868219cc1e89f238d3d # v2
         with:
           install-lib: false
       - uses: go-task/setup-task@0ab1b2a65bc55236a3bc64cde78f80e20e8885c2 # v1.0.0

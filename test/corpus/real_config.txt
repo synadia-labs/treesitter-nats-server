@@ -43,6 +43,7 @@ jetstream {
 
 include ./tls.conf
 ---
+
 (source_file
   (comment)
   (pair
@@ -74,7 +75,7 @@ include ./tls.conf
     value: (number))
   (pair
     key: (identifier)
-    value: (number))
+    value: (duration))
   (comment)
   (pair
     key: (identifier)

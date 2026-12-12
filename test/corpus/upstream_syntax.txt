@@ -1,0 +1,426 @@
+===
+Whitespace key separator (lexKeyEnd)
+===
+port 4222
+listen 0.0.0.0:4222
+debug true
+---
+
+(source_file
+  (pair
+    (identifier)
+    (number))
+  (pair
+    (identifier)
+    (string
+      (bare_string)))
+  (pair
+    (identifier)
+    (boolean)))
+
+===
+Key and value on separate lines (lexKeyEnd skips newlines)
+===
+foo
+  bar
+---
+
+(source_file
+  (pair
+    (identifier)
+    (string
+      (bare_string))))
+
+===
+Double- and single-quoted keys (lexDubQuotedKey, lexQuotedKey)
+===
+"my account" {
+  'max connections' = 1000
+}
+---
+
+(source_file
+  (block_definition
+    (quoted_key)
+    (block
+      (pair
+        (quoted_key)
+        (number)))))
+
+===
+Single-quoted string has no escapes (lexQuotedString)
+===
+name: 'C:\path\'
+---
+
+(source_file
+  (pair
+    (identifier)
+    (string)))
+
+===
+Block string closed by ) alone on a line (lexBlock)
+===
+cert = (
+-----BEGIN CERTIFICATE-----
+MIIC (not the end)
+-----END CERTIFICATE-----
+)
+port: 4222
+---
+
+(source_file
+  (pair
+    (identifier)
+    (string
+      (block_string)))
+  (pair
+    (identifier)
+    (number)))
+
+===
+Semicolon and comma terminators (lexTopValueEnd, lexBlockValueEnd)
+===
+port: 4222; host: localhost, debug: true
+cluster { name: c1; port: 6222, }
+---
+
+(source_file
+  (pair
+    (identifier)
+    (number))
+  (pair
+    (identifier)
+    (string
+      (bare_string)))
+  (pair
+    (identifier)
+    (boolean))
+  (block_definition
+    (identifier)
+    (block
+      (pair
+        (identifier)
+        (string
+          (bare_string)))
+      (pair
+        (identifier)
+        (number)))))
+
+===
+Top-level braces: plain JSON is a valid config (lexTop)
+===
+{
+  "port": 4222,
+  "accounts": {"A": {"users": [{"user": "a", "password": "b"}]}}
+}
+---
+
+(source_file
+  (block
+    (pair
+      (quoted_key)
+      (number))
+    (block_definition
+      (quoted_key)
+      (block
+        (block_definition
+          (quoted_key)
+          (block
+            (pair
+              (quoted_key)
+              (array
+                (block
+                  (pair
+                    (quoted_key)
+                    (string))
+                  (pair
+                    (quoted_key)
+                    (string)))))))))))
+
+===
+Keys that look like other things (lexKey)
+===
+$SYS { users = [] }
+foo.bar = 1
+1abc = x
+true = 2
+---
+
+(source_file
+  (block_definition
+    (identifier)
+    (block
+      (pair
+        (identifier)
+        (array))))
+  (pair
+    (identifier)
+    (number))
+  (pair
+    (identifier)
+    (string
+      (bare_string)))
+  (pair
+    (identifier)
+    (number)))
+
+===
+Hash after a key starts a value, not a comment (lexValue)
+===
+password: #secret
+---
+
+(source_file
+  (pair
+    (identifier)
+    (string
+      (bare_string))))
+
+===
+Comments between array values (lexArrayValue)
+===
+routes = [
+  # first
+  nats://a:6222
+  // second
+  nats://b:6222
+]
+---
+
+(source_file
+  (pair
+    (identifier)
+    (array
+      (comment)
+      (string
+        (bare_string))
+      (comment)
+      (string
+        (bare_string)))))
+
+===
+Size suffixes (isNumberSuffix, lexConvenientNumber)
+===
+a = 1k
+b = 2MiB
+c = 3p
+d = 4EB
+e = 5Gi
+---
+
+(source_file
+  (pair
+    (identifier)
+    (number))
+  (pair
+    (identifier)
+    (number))
+  (pair
+    (identifier)
+    (number))
+  (pair
+    (identifier)
+    (number))
+  (pair
+    (identifier)
+    (number)))
+
+===
+Suffixed number followed by more characters is a string (nats-server 8263)
+===
+p1: 0K1abc
+p2: 5e7bcd
+p3: -1k2abc
+---
+
+(source_file
+  (pair
+    (identifier)
+    (string
+      (bare_string)))
+  (pair
+    (identifier)
+    (string
+      (bare_string)))
+  (pair
+    (identifier)
+    (string
+      (bare_string))))
+
+===
+Float, IP address and port
+===
+rate: 0.5
+neg: -3.14
+listen: 127.0.0.1:4222
+---
+
+(source_file
+  (pair
+    (identifier)
+    (number))
+  (pair
+    (identifier)
+    (number))
+  (pair
+    (identifier)
+    (string
+      (bare_string))))
+
+===
+Value starting with a colon (listen shorthand)
+===
+listen: :4222
+https: :-1
+---
+
+(source_file
+  (pair
+    (identifier)
+    (string
+      (bare_string)))
+  (pair
+    (identifier)
+    (string
+      (bare_string))))
+
+===
+ISO 8601 Zulu datetime (lexDateAfterYear)
+===
+expiry = 2024-01-15T12:00:00Z
+---
+
+(source_file
+  (pair
+    (identifier)
+    (datetime)))
+
+===
+Dollar starts a variable whatever follows (isVariable)
+===
+a: $JS.API.foo
+---
+
+(source_file
+  (pair
+    (identifier)
+    (variable_reference)))
+
+===
+Bcrypt hash is a string, not a variable (parse.go lookupVariable)
+===
+password: $2a$11$W2zko751KUvVy59mUTWmpOdWjpEm5qhcCZRd05GjI/sSOT.xtiHyG
+---
+
+(source_file
+  (pair
+    (identifier)
+    (string
+      (bare_string))))
+
+===
+Unquoted string with escapes and punctuation (lexString)
+===
+a = foo\ bar
+b = _INBOX.>
+c = a{b(c)
+---
+
+(source_file
+  (pair
+    (identifier)
+    (string
+      (bare_string)))
+  (pair
+    (identifier)
+    (string
+      (bare_string)))
+  (pair
+    (identifier)
+    (string
+      (bare_string))))
+
+===
+Include variants (lexInclude)
+===
+include ./a.conf
+include 'b.conf'
+INCLUDE "c.conf"
+authorization { include ./auth.conf }
+include_dir: /tmp
+---
+
+(source_file
+  (include_directive
+    (include_keyword)
+    (string
+      (bare_string)))
+  (include_directive
+    (include_keyword)
+    (string))
+  (include_directive
+    (include_keyword)
+    (string))
+  (block_definition
+    (identifier)
+    (block
+      (include_directive
+        (include_keyword)
+        (string
+          (bare_string)))))
+  (pair
+    (identifier)
+    (string
+      (bare_string))))
+
+===
+Durations: Go time.ParseDuration shapes, unquoted only
+===
+a: 30s
+b: 1h30m
+c: 5m30s
+d: 1.5h
+e: 250µs
+f: "30s"
+g: 2m
+h: 3des
+i: 10d
+j: [1s, 2s]
+---
+
+(source_file
+  (pair
+    (identifier)
+    (duration))
+  (pair
+    (identifier)
+    (duration))
+  (pair
+    (identifier)
+    (duration))
+  (pair
+    (identifier)
+    (duration))
+  (pair
+    (identifier)
+    (duration))
+  (pair
+    (identifier)
+    (string))
+  (pair
+    (identifier)
+    (number))
+  (pair
+    (identifier)
+    (string
+      (bare_string)))
+  (pair
+    (identifier)
+    (string
+      (bare_string)))
+  (pair
+    (identifier)
+    (array
+      (duration)
+      (duration))))

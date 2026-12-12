@@ -1,0 +1,9 @@
+# The nats-server commit whose config lexer/parser (conf/lex.go, conf/parse.go)
+# this grammar was last checked against.  Updated by the sync-with-nats-server
+# skill (.claude/skills/sync-with-nats-server/SKILL.md); must agree with the
+# pseudo-version pinned in tools/upstream-oracle/go.mod.
+#
+# The initial value is inferred, not recorded: it is the last nats-server main
+# commit before this grammar was written on 2026-03-13.
+commit=01e4ab5704734c36329c98e4297ead38a6333da4
+date=2026-12-11

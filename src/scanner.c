@@ -1,118 +1,350 @@
 // External scanner for tree-sitter-nats-server-conf.
 //
-// Handles four token types that require context-sensitive lexing:
+// nats-server's config lexer (conf/lex.go) is a state machine: the same
+// character means different things in key position, value position and array
+// position.  This scanner mirrors it.  The parser tells us which position we
+// are in through valid_symbols:
 //
-// 1. bare_string: Unquoted string values containing special characters
-//    like :, /, -, . (e.g., nats-route://host:6222, /var/lib/nats)
+//   key position    IDENTIFIER is valid           (lexKeyStart, lexMapKeyStart)
+//   value position  BARE_STRING is valid, IDENTIFIER is not        (lexValue)
+//   COMMENT is valid between statements and between array values, but not
+//   straight after a key, which is why `password: #secret` is a string, as
+//   it is upstream.
 //
-// 2. comment: # and // line comments. The scanner resolves ambiguity
-//    with // inside URLs by preferring bare_string when both are valid.
-//
-// 3. identifier: Word tokens used as keys and block names.
-//
-// 4. boolean: true/false/yes/no/on/off values.
-//
-// All letter-starting tokens are external so the scanner can look ahead
-// and produce the correct token type based on what follows.
+// Where this scanner is deliberately more lenient than upstream, it says so.
+// Before changing anything, read .claude/skills/sync-with-nats-server/SKILL.md.
 
 #include "tree_sitter/parser.h"
-#include <string.h>
-
+#include <stdbool.h>
+#include <stdint.h>
 
 enum TokenType {
   BARE_STRING,
   COMMENT,
   IDENTIFIER,
   BOOLEAN,
+  NUMBER,
+  DATETIME,
+  VARIABLE_REFERENCE,
+  BLOCK_STRING,
+  KEY_SEP_EQUAL,
+  KEY_SEP_COLON,
+  DURATION,
 };
 
-// The NATS config lexer (conf/lex.go) is very permissive with identifiers:
-// any character except whitespace and structural chars (= : { } [ ] ,) is valid.
-// We mirror this by allowing ASCII letters, digits, underscore, hyphen, and
-// all non-ASCII (Unicode) codepoints in identifiers.
+#define WORD_BUF 8
+#define TOKEN_BUF 48
 
-static bool is_ident_start(int32_t c) {
-  return (c >= 'a' && c <= 'z') ||
-         (c >= 'A' && c <= 'Z') ||
-         c == '_' ||
-         c >= 0x80;  // Unicode characters (e.g., prod-に)
-}
+// The characters of the token being scanned, for checks that need all of it.
+typedef struct {
+  int32_t c[TOKEN_BUF];
+  int len;
+} Token;
 
-static bool is_ident_char(int32_t c) {
-  return (c >= 'a' && c <= 'z') ||
-         (c >= 'A' && c <= 'Z') ||
-         (c >= '0' && c <= '9') ||
-         c == '_' || c == '-' ||
-         c >= 0x80;  // Unicode characters
-}
-
-static bool is_bare_char(int32_t c) {
-  return (c >= 'a' && c <= 'z') ||
-         (c >= 'A' && c <= 'Z') ||
-         (c >= '0' && c <= '9') ||
-         c == '_' || c == '-' || c == '.' || c == ':' ||
-         c == '/' || c == '~' || c == '@' || c == '!' ||
-         c == '%' || c == '^' || c == '+' || c == '*' ||
-         c == '=' ||
-         c >= 0x80;  // Unicode characters
-}
-
-static bool is_bare_only_start(int32_t c) {
-  return c == '/' || c == '~' || c == '.' ||
-         (c >= '0' && c <= '9');
-}
-
-static bool ci_eq(int32_t c, char ch) {
-  if (c >= 'A' && c <= 'Z') c += 32;
-  return c == ch;
-}
-
-// Check if the word "include" (the include directive keyword)
-static bool is_include_keyword(const char *buf, int len) {
-  return len == 7 &&
-    buf[0] == 'i' && buf[1] == 'n' && buf[2] == 'c' &&
-    buf[3] == 'l' && buf[4] == 'u' && buf[5] == 'd' && buf[6] == 'e';
-}
-
-// Check if a suffix after digits is a valid number suffix
-// (size: k, kb, m, mb, g, gb, t, tb; duration: ns, us, ms, s, m, h, d)
-static bool is_number_suffix(const char *suffix, int len) {
-  if (len == 0) return true; // plain number
-  if (len == 1) {
-    char c = suffix[0] | 0x20; // lowercase
-    return c == 'k' || c == 'm' || c == 'g' || c == 't' ||
-           c == 's' || c == 'h' || c == 'd';
+// Consume the lookahead character, recording it in tok when given.
+static void take(TSLexer *lexer, Token *tok) {
+  if (tok) {
+    if (tok->len < TOKEN_BUF) tok->c[tok->len] = lexer->lookahead;
+    tok->len++;
   }
-  if (len == 2) {
-    char c0 = suffix[0] | 0x20;
-    char c1 = suffix[1] | 0x20;
-    return (c0 == 'k' && c1 == 'b') || (c0 == 'm' && c1 == 'b') ||
-           (c0 == 'g' && c1 == 'b') || (c0 == 't' && c1 == 'b') ||
-           (c0 == 'n' && c1 == 's') || (c0 == 'u' && c1 == 's') ||
-           (c0 == 'm' && c1 == 's');
+  lexer->advance(lexer, false);
+}
+
+static bool is_space(int32_t c) {
+  return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+static bool is_digit(int32_t c) { return c >= '0' && c <= '9'; }
+
+static int32_t lower(int32_t c) {
+  return (c >= 'A' && c <= 'Z') ? c + 32 : c;
+}
+
+// lexString: an unquoted value ends at whitespace, newline, ';', ',', ']',
+// '}' or a single quote.  Everything else, including # { ( $ = : and
+// non-ASCII, is part of the value.
+static bool ends_unquoted(int32_t c) {
+  return is_space(c) || c == ';' || c == ',' || c == ']' || c == '}' ||
+         c == '\'';
+}
+
+// lexNumberOrDateOrStringOrIP / lexConvenientNumber: an integer ends at
+// whitespace, newline, '}', ';' or ','.  Upstream does NOT end it at ']', so
+// `[1, 2]` is a lexer error in nats-server; we accept it (lenient).
+static bool ends_number(int32_t c) {
+  return is_space(c) || c == ';' || c == ',' || c == '}' || c == ']';
+}
+
+// lexKey: upstream takes everything up to whitespace, '=' or ':'.  We also
+// stop at structural characters so that `cluster{` and `a,b` are not keys
+// (deviation: upstream rejects the first and accepts the second as a key).
+static bool ends_key(int32_t c) {
+  return is_space(c) || c == '=' || c == ':' || c == '{' || c == '}' ||
+         c == '[' || c == ']' || c == ',' || c == ';';
+}
+
+// isNumberSuffix: k m g t p e (any case), optionally followed by b/B/i/I.
+static bool is_size_suffix(int32_t c) {
+  c = lower(c);
+  return c == 'k' || c == 'm' || c == 'g' || c == 't' || c == 'p' || c == 'e';
+}
+
+static bool is_size_suffix_tail(int32_t c) {
+  c = lower(c);
+  return c == 'b' || c == 'i';
+}
+
+// Case-insensitive comparison of a recorded prefix with a lower-case word.
+static bool word_is(const int32_t *buf, int len, const char *word) {
+  int i = 0;
+  for (; word[i]; i++) {
+    if (i >= len || lower(buf[i]) != word[i]) return false;
+  }
+  return i == len;
+}
+
+// isBool: the whole unquoted value, case-insensitively.
+static bool is_boolean_word(const int32_t *buf, int len) {
+  return word_is(buf, len, "true") || word_is(buf, len, "false") ||
+         word_is(buf, len, "yes") || word_is(buf, len, "no") ||
+         word_is(buf, len, "on") || word_is(buf, len, "off");
+}
+
+static void consume_line(TSLexer *lexer) {
+  while (!lexer->eof(lexer) && lexer->lookahead != '\n' &&
+         lexer->lookahead != '\r') {
+    lexer->advance(lexer, false);
+  }
+}
+
+// Consume the rest of an unquoted value.  A backslash escapes the next
+// character (lexStringEscape), so `a\ b` stays one token.  Records the first
+// WORD_BUF characters in buf and the total length in *len.
+static void consume_unquoted(TSLexer *lexer, int32_t *buf, int *len) {
+  while (!lexer->eof(lexer) && !ends_unquoted(lexer->lookahead)) {
+    int32_t c = lexer->lookahead;
+    if (buf && *len < WORD_BUF) buf[*len] = c;
+    (*len)++;
+    lexer->advance(lexer, false);
+    if (c == '\\' && !lexer->eof(lexer) && lexer->lookahead != '\n') {
+      (*len)++;
+      lexer->advance(lexer, false);
+    }
+  }
+}
+
+// Emit `sym` if the parser wants it here, else fall back to a bare string
+// (e.g. `include 1.conf`, where only a string is valid).
+static bool finish(TSLexer *lexer, const bool *valid, enum TokenType sym) {
+  lexer->mark_end(lexer);
+  if (valid[sym]) {
+    lexer->result_symbol = sym;
+    return true;
+  }
+  if (valid[BARE_STRING]) {
+    lexer->result_symbol = BARE_STRING;
+    return true;
   }
   return false;
 }
 
-// Check if a word buffer of given length matches a boolean keyword
-static bool is_boolean_word(const char *buf, int len) {
-  if (len == 2) {
-    return (ci_eq(buf[0], 'o') && ci_eq(buf[1], 'n')) ||
-           (ci_eq(buf[0], 'n') && ci_eq(buf[1], 'o'));
+// Go's time.ParseDuration syntax, which nats-server option handlers use for
+// unquoted duration strings: one or more <number><unit>, number being
+// digits with an optional fraction, unit one of ns us µs μs ms s m h.
+static bool is_duration(const Token *tok) {
+  if (tok->len == 0 || tok->len > TOKEN_BUF) return false;
+  const int32_t *c = tok->c;
+  int n = tok->len, i = 0;
+  if (c[0] == '-' || c[0] == '+') i++;
+  if (i == n) return false;
+  while (i < n) {
+    int digits = 0;
+    while (i < n && is_digit(c[i])) { i++; digits++; }
+    if (i < n && c[i] == '.') {
+      i++;
+      while (i < n && is_digit(c[i])) { i++; digits++; }
+    }
+    if (digits == 0 || i == n) return false;
+    if (i + 1 < n && c[i + 1] == 's' &&
+        (c[i] == 'n' || c[i] == 'u' || c[i] == 0xB5 || c[i] == 0x3BC ||
+         c[i] == 'm')) {
+      i += 2;
+    } else if (c[i] == 's' || c[i] == 'm' || c[i] == 'h') {
+      i += 1;
+    } else {
+      return false;
+    }
   }
-  if (len == 3) {
-    return (ci_eq(buf[0], 'y') && ci_eq(buf[1], 'e') && ci_eq(buf[2], 's')) ||
-           (ci_eq(buf[0], 'o') && ci_eq(buf[1], 'f') && ci_eq(buf[2], 'f'));
+  return true;
+}
+
+// Whatever has been consumed so far turned out not to be a number or
+// datetime: upstream switches to lexString and so do we.  The lexer calls it
+// a string; if it has the shape of a Go duration (30s, 1h30m, 100ms) we
+// emit DURATION so editors can tell it apart, unless only strings are valid.
+static bool finish_as_string(TSLexer *lexer, const bool *valid, Token *tok) {
+  while (!lexer->eof(lexer) && !ends_unquoted(lexer->lookahead)) {
+    int32_t c = lexer->lookahead;
+    take(lexer, tok);
+    if (c == '\\' && !lexer->eof(lexer) && lexer->lookahead != '\n') {
+      take(lexer, tok);
+    }
   }
-  if (len == 4) {
-    return ci_eq(buf[0], 't') && ci_eq(buf[1], 'r') &&
-           ci_eq(buf[2], 'u') && ci_eq(buf[3], 'e');
+  if (tok && is_duration(tok)) return finish(lexer, valid, DURATION);
+  return finish(lexer, valid, BARE_STRING);
+}
+
+static bool at_number_end(TSLexer *lexer) {
+  return lexer->eof(lexer) || ends_number(lexer->lookahead);
+}
+
+// lexNumberOrDateOrStringOrIP, lexNegNumber, lexFloat, lexIPAddr,
+// lexConvenientNumber, lexDateAfterYear.
+static bool scan_number_or_string(TSLexer *lexer, const bool *valid) {
+  Token tok = {.len = 0};
+  bool negative = false;
+  if (lexer->lookahead == '-') {
+    negative = true;
+    take(lexer, &tok);
+    // Upstream: "Expected a digit".  Lenient: treat as a string.
+    if (lexer->eof(lexer) || !is_digit(lexer->lookahead)) {
+      return finish_as_string(lexer, valid, &tok);
+    }
   }
-  if (len == 5) {
-    return ci_eq(buf[0], 'f') && ci_eq(buf[1], 'a') &&
-           ci_eq(buf[2], 'l') && ci_eq(buf[3], 's') && ci_eq(buf[4], 'e');
+
+  int digits = 0;
+  while (!lexer->eof(lexer) && is_digit(lexer->lookahead)) {
+    digits++;
+    take(lexer, &tok);
   }
-  return false;
+
+  int32_t c = lexer->lookahead;
+
+  // YYYY-MM-DDTHH:MM:SSZ (lexDateAfterYear)
+  if (!negative && c == '-' && digits == 4) {
+    static const char pattern[] = "-00-00T00:00:00Z";
+    for (int i = 0; pattern[i]; i++) {
+      int32_t ch = lexer->lookahead;
+      bool ok = pattern[i] == '0' ? is_digit(ch) : ch == pattern[i];
+      if (lexer->eof(lexer) || !ok) return finish_as_string(lexer, valid, &tok);
+      take(lexer, &tok);
+    }
+    if (at_number_end(lexer)) return finish(lexer, valid, DATETIME);
+    return finish_as_string(lexer, valid, &tok);
+  }
+
+  // Float, or an IP address once a second '.' shows up (lexIPAddr).
+  if (c == '.') {
+    take(lexer, &tok);
+    if (lexer->eof(lexer) || !is_digit(lexer->lookahead)) {
+      return finish_as_string(lexer, valid, &tok);
+    }
+    while (!lexer->eof(lexer) && is_digit(lexer->lookahead)) {
+      take(lexer, &tok);
+    }
+    if (at_number_end(lexer)) return finish(lexer, valid, NUMBER);
+    // 127.0.0.1:4222, or upstream errors like 1.5h / 1.5GB (lenient).
+    return finish_as_string(lexer, valid, &tok);
+  }
+
+  // 64KB, 1GiB, 2m (= 2,000,000), 8k ...  Anything after the suffix makes
+  // the whole token a string: 0K1abc, 5e7bcd (nats-server #8263).
+  if (!lexer->eof(lexer) && is_size_suffix(c)) {
+    take(lexer, &tok);
+    while (!lexer->eof(lexer) && is_size_suffix_tail(lexer->lookahead)) {
+      take(lexer, &tok);
+    }
+    if (at_number_end(lexer)) return finish(lexer, valid, NUMBER);
+    return finish_as_string(lexer, valid, &tok);
+  }
+
+  if (at_number_end(lexer)) return finish(lexer, valid, NUMBER);
+
+  // 30s, 100ms, 1h, 3des ... are strings to the lexer (durations: see
+  // finish_as_string).
+  return finish_as_string(lexer, valid, &tok);
+}
+
+// lexBlock: '(' then everything up to a ')' that is alone on its line:
+// preceded by '\n' and followed by '\n' or EOF.
+static bool scan_block_string(TSLexer *lexer) {
+  int32_t prev = lexer->lookahead;  // '('
+  lexer->advance(lexer, false);
+  while (!lexer->eof(lexer)) {
+    int32_t c = lexer->lookahead;
+    lexer->advance(lexer, false);
+    if (c == ')' && prev == '\n' &&
+        (lexer->eof(lexer) || lexer->lookahead == '\n')) {
+      lexer->mark_end(lexer);
+      lexer->result_symbol = BLOCK_STRING;
+      return true;
+    }
+    prev = c;
+  }
+  return false;  // upstream: "Unexpected EOF processing block."
+}
+
+static bool scan_value(TSLexer *lexer, const bool *valid) {
+  int32_t c = lexer->lookahead;
+  switch (c) {
+    case '"': case '\'': case '[': case '{':
+    case ']': case '}': case ',': case ';':
+      return false;
+    case '(':
+      return valid[BLOCK_STRING] && scan_block_string(lexer);
+    default:
+      break;
+  }
+
+  if (c == '-' || is_digit(c)) return scan_number_or_string(lexer, valid);
+
+  int32_t buf[WORD_BUF];
+  int len = 0;
+  consume_unquoted(lexer, buf, &len);
+  if (len == 0) return false;
+
+  if (c == '$') {
+    // parse.go lookupVariable: a "variable" named 2a$... is a bcrypt hash,
+    // and is used as a literal string.  Case-sensitive, as upstream.
+    if (len >= 4 && buf[1] == '2' && buf[2] == 'a' && buf[3] == '$') {
+      return finish(lexer, valid, BARE_STRING);
+    }
+    return finish(lexer, valid, VARIABLE_REFERENCE);
+  }
+  if (len <= 5 && is_boolean_word(buf, len)) {
+    return finish(lexer, valid, BOOLEAN);
+  }
+  return finish(lexer, valid, BARE_STRING);
+}
+
+static bool scan_key(TSLexer *lexer) {
+  switch (lexer->lookahead) {
+    case '"': case '\'': case '{': case '}': case '[': case ']':
+    case ',': case ';': case '=': case ':': case '(': case ')':
+      return false;
+    default:
+      break;
+  }
+
+  int32_t buf[WORD_BUF];
+  int len = 0;
+  while (!lexer->eof(lexer) && !ends_key(lexer->lookahead)) {
+    if (len < WORD_BUF) buf[len] = lexer->lookahead;
+    len++;
+    lexer->advance(lexer, false);
+  }
+  if (len == 0) return false;
+  lexer->mark_end(lexer);
+
+  // keyCheckKeyword: `include` followed by whitespace is the include
+  // directive.  Let the grammar's include_keyword token have it.
+  if (word_is(buf, len, "include") &&
+      (lexer->lookahead == ' ' || lexer->lookahead == '\t')) {
+    return false;
+  }
+
+  lexer->result_symbol = IDENTIFIER;
+  return true;
 }
 
 void *tree_sitter_nats_server_conf_external_scanner_create(void) {
@@ -131,177 +363,57 @@ void tree_sitter_nats_server_conf_external_scanner_deserialize(
 
 bool tree_sitter_nats_server_conf_external_scanner_scan(
     void *payload, TSLexer *lexer, const bool *valid_symbols) {
-
-  // Skip whitespace — this is necessary because the internal lexer's
-  // SKIP() mechanism doesn't re-invoke the external scanner after skipping.
-  // By handling whitespace here, we ensure the scanner sees the first
-  // non-whitespace character.
-  while (!lexer->eof(lexer) &&
-         (lexer->lookahead == ' ' || lexer->lookahead == '\t' ||
-          lexer->lookahead == '\r' || lexer->lookahead == '\n')) {
-    lexer->advance(lexer, true);  // true = skip (not part of token)
+  // Skip whitespace ourselves: the internal lexer's skipping does not
+  // re-invoke the external scanner.
+  while (!lexer->eof(lexer) && is_space(lexer->lookahead)) {
+    lexer->advance(lexer, true);
   }
-
   if (lexer->eof(lexer)) return false;
 
-  int32_t c = lexer->lookahead;
+  // In error recovery every symbol is valid; key rules are the better guess.
+  bool key_position = valid_symbols[IDENTIFIER];
+  bool value_position = !key_position && valid_symbols[BARE_STRING];
 
-  // --- Handle # comments (always unambiguous) ---
-  if (valid_symbols[COMMENT] && c == '#') {
+  // lexKeyEnd: one '=' or ':' may follow a key.  Once it has been taken,
+  // a further ':' or '=' starts the value (`listen: :4222`, `a = =b`).
+  if ((lexer->lookahead == '=' && valid_symbols[KEY_SEP_EQUAL]) ||
+      (lexer->lookahead == ':' && valid_symbols[KEY_SEP_COLON])) {
+    lexer->result_symbol =
+        lexer->lookahead == '=' ? KEY_SEP_EQUAL : KEY_SEP_COLON;
     lexer->advance(lexer, false);
-    while (!lexer->eof(lexer) && lexer->lookahead != '\n') {
-      lexer->advance(lexer, false);
-    }
+    lexer->mark_end(lexer);
+    return true;
+  }
+
+  if (valid_symbols[COMMENT] && lexer->lookahead == '#') {
+    consume_line(lexer);
     lexer->mark_end(lexer);
     lexer->result_symbol = COMMENT;
     return true;
   }
 
-  // --- Handle tokens starting with letters or _ ---
-  if (is_ident_start(c) &&
-      (valid_symbols[IDENTIFIER] || valid_symbols[BARE_STRING] ||
-       valid_symbols[BOOLEAN])) {
-
-    // Scan the identifier portion
-    char word_buf[16];
-    int word_len = 0;
-
-    lexer->mark_end(lexer);
-    while (!lexer->eof(lexer) && is_ident_char(lexer->lookahead)) {
-      if (word_len < 15) {
-        word_buf[word_len] = (char)lexer->lookahead;
-      }
-      word_len++;
-      lexer->advance(lexer, false);
-    }
-    lexer->mark_end(lexer);
-
-    // Check if bare_string chars follow (like - : / in URLs)
-    if (valid_symbols[BARE_STRING] && !lexer->eof(lexer) &&
-        is_bare_char(lexer->lookahead) && !is_ident_char(lexer->lookahead) &&
-        lexer->lookahead != '\n') {
-      // Special chars follow — this is a bare_string (e.g., nats-route://...)
-      while (!lexer->eof(lexer) && is_bare_char(lexer->lookahead) &&
-             lexer->lookahead != '\n') {
-        lexer->advance(lexer, false);
-      }
-      lexer->mark_end(lexer);
-      lexer->result_symbol = BARE_STRING;
-      return true;
-    }
-
-    // Pure word — check if it's a boolean
-    if (valid_symbols[BOOLEAN] && word_len <= 5 &&
-        is_boolean_word(word_buf, word_len)) {
-      lexer->result_symbol = BOOLEAN;
-      return true;
-    }
-
-    // If it's the "include" keyword, return false so the internal
-    // lexer can match the anon_sym_include token
-    if (is_include_keyword(word_buf, word_len)) {
-      return false;
-    }
-
-    // Otherwise it's an identifier
-    if (valid_symbols[IDENTIFIER]) {
-      lexer->result_symbol = IDENTIFIER;
-      return true;
-    }
-
-    // Fallback: if only bare_string is valid, return as bare_string
-    if (valid_symbols[BARE_STRING]) {
-      lexer->result_symbol = BARE_STRING;
-      return true;
-    }
-
-    return false;
-  }
-
-  // --- Handle // comments ---
-  // Must come before bare_only_start, because '/' is a bare_only_start char
-  // and would otherwise greedily consume // comments as bare_strings.
-  if (valid_symbols[COMMENT] && c == '/') {
+  if (lexer->lookahead == '/') {
     lexer->advance(lexer, false);
-    if (!lexer->eof(lexer) && lexer->lookahead == '/') {
-      lexer->advance(lexer, false);
-      while (!lexer->eof(lexer) && lexer->lookahead != '\n') {
-        lexer->advance(lexer, false);
-      }
+    if (valid_symbols[COMMENT] && lexer->lookahead == '/') {
+      consume_line(lexer);
       lexer->mark_end(lexer);
       lexer->result_symbol = COMMENT;
       return true;
     }
-    if (valid_symbols[BARE_STRING]) {
-      while (!lexer->eof(lexer) && is_bare_char(lexer->lookahead) &&
-             lexer->lookahead != '\n') {
+    // A single '/' starts an ordinary key or value (paths, mostly).
+    if (key_position) {
+      while (!lexer->eof(lexer) && !ends_key(lexer->lookahead)) {
         lexer->advance(lexer, false);
       }
       lexer->mark_end(lexer);
-      lexer->result_symbol = BARE_STRING;
+      lexer->result_symbol = IDENTIFIER;
       return true;
     }
+    if (value_position) return finish_as_string(lexer, valid_symbols, NULL);
     return false;
   }
 
-  // --- Handle bare strings starting with /, ~, ., or digits ---
-  if (valid_symbols[BARE_STRING] && is_bare_only_start(c)) {
-    bool starts_with_digit = (c >= '0' && c <= '9');
-    int dot_count = 0;
-    int length = 0;
-    bool has_non_digit_dot = false;
-    char word_buf[16];
-
-    lexer->mark_end(lexer);
-    while (!lexer->eof(lexer) && is_bare_char(lexer->lookahead) &&
-           lexer->lookahead != '\n') {
-      int32_t ch = lexer->lookahead;
-      if (ch == '.') dot_count++;
-      if (ch != '.' && !(ch >= '0' && ch <= '9')) has_non_digit_dot = true;
-      if (length < 15) word_buf[length] = (char)ch;
-      length++;
-      lexer->advance(lexer, false);
-    }
-
-    if (length == 0) return false;
-
-    if (starts_with_digit) {
-      // IP addresses have 2+ dots: 127.0.0.1, 0.0.0.0
-      if (dot_count >= 2) {
-        lexer->mark_end(lexer);
-        lexer->result_symbol = BARE_STRING;
-        return true;
-      }
-      // Check if it's a number with a valid suffix (like 1GB, 64KB, 30s)
-      // Find where the digits end and check the suffix
-      if (has_non_digit_dot) {
-        // Find the suffix part: skip digits and optional decimal point
-        int suffix_start = 0;
-        for (int i = 0; i < length; i++) {
-          char ch = word_buf[i];
-          if ((ch >= '0' && ch <= '9') || ch == '.') {
-            suffix_start = i + 1;
-          } else {
-            break;
-          }
-        }
-        int suffix_len = (length < 15 ? length : 15) - suffix_start;
-        if (suffix_len <= 2 && is_number_suffix(word_buf + suffix_start, suffix_len)) {
-          // This is a number with suffix — don't match as bare_string
-          return false;
-        }
-        // Has non-suffix chars — it's a bare_string
-        lexer->mark_end(lexer);
-        lexer->result_symbol = BARE_STRING;
-        return true;
-      }
-      return false;
-    }
-
-    lexer->mark_end(lexer);
-    lexer->result_symbol = BARE_STRING;
-    return true;
-  }
-
+  if (key_position) return scan_key(lexer);
+  if (value_position) return scan_value(lexer, valid_symbols);
   return false;
 }

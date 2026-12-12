@@ -8,18 +8,20 @@ grammar for [NATS server](https://nats.io/) configuration files.
 The grammar parses `.conf` files used by `nats-server`. Key source files:
 
 - `grammar.js` — the grammar definition (entry point for tree-sitter)
-- `src/scanner.c` — external scanner for context-sensitive tokens (bare
-  strings, comments, identifiers, booleans)
+- `src/scanner.c` — external scanner for context-sensitive tokens (keys,
+  unquoted strings, numbers, datetimes, variables, block strings, comments,
+  key separators), mirroring nats-server's `conf/lex.go`
 - `queries/` — highlight, fold, indent, and locals queries (`.scm` files)
 - `test/corpus/` — tree-sitter test corpus (`.txt` files)
 - `examples/` — sample NATS config files used by `tree-sitter parse --stat`
 
 ## Prerequisites
 
-- **Node.js 22.x** (see `.tool-versions`; Node 24+ is incompatible with
-  tree-sitter-cli 0.25.x)
-- **tree-sitter CLI** — install via `cargo install tree-sitter-cli` (not an
-  npm dependency)
+- **Node.js 22.x** (see `.tool-versions`)
+- **tree-sitter CLI** — `npm ci` installs the pinned version into
+  `node_modules/.bin`; prefer it over a global install, because other CLI
+  versions rewrite generated files
+- **Go** — only for `task test:upstream` (the upstream oracle)
 - **[Task](https://taskfile.dev/)** (optional but recommended) — task runner;
   see `Taskfile.yaml`
 
@@ -66,7 +68,15 @@ All example files must parse without errors.
 task ci:test
 ```
 
-This runs both `test` and `test:parse-examples`.
+This runs `test`, `test:parse-examples` and `test:upstream`.
+
+## Staying in sync with nats-server
+
+The only authority on config syntax is nats-server's `conf/lex.go` and
+`conf/parse.go`. `tools/upstream-oracle` runs that parser, and
+`scripts/upstream-conformance.sh` (or `task test:upstream`) checks the grammar
+against it. `.nats-server-sync` records the nats-server commit last checked.
+To update, follow `.claude/skills/sync-with-nats-server/SKILL.md`.
 
 ## Making changes
 
@@ -118,7 +128,8 @@ file structure, review and update affected editor docs.
 The GitHub Actions workflow (`.github/workflows/ci.yaml`) runs on pushes to
 `main` and on pull requests. It runs two jobs:
 
-- **Test** — `task ci:test` (generate, test, parse examples)
+- **Test** — `task ci:test` (generate, test, parse examples, upstream
+  conformance)
 - **Check GitHub Actions** — lints workflows with
   [zizmor](https://github.com/woodruffw/zizmor)
 
