@@ -75,8 +75,7 @@ include ./tls.conf
     value: (number))
   (pair
     key: (identifier)
-    value: (string
-      (bare_string)))
+    value: (duration))
   (comment)
   (pair
     key: (identifier)

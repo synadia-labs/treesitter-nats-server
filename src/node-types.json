@@ -28,6 +28,10 @@
           "named": true
         },
         {
+          "type": "duration",
+          "named": true
+        },
+        {
           "type": "number",
           "named": true
         },
@@ -160,6 +164,10 @@
             "named": true
           },
           {
+            "type": "duration",
+            "named": true
+          },
+          {
             "type": "number",
             "named": true
           },
@@ -268,6 +276,10 @@
   },
   {
     "type": "datetime",
+    "named": true
+  },
+  {
+    "type": "duration",
     "named": true
   },
   {

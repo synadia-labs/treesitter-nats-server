@@ -21,8 +21,9 @@
 ; Strings
 (string) @string
 
-; Numbers
+; Numbers, and durations such as 30s (unquoted strings to the lexer)
 (number) @number
+(duration) @number
 
 ; ISO 8601 datetimes
 (datetime) @constant

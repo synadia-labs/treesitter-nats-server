@@ -51,6 +51,9 @@ any change against them.
   `k m g t p e` followed by any of `b B i I`; so `2m` is the integer
   2,000,000, not two minutes. A suffix followed by anything else
   (`0K1abc`, `5e7bcd`) makes the whole token a string (nats-server #8263).
+  We give unquoted strings shaped like Go durations their own `duration`
+  node, purely so editors can highlight them; that is a presentation choice
+  on top of the lexer's verdict, not a different verdict.
 - **`$` starts a variable whenever it starts an unquoted value**, whatever
   follows: `$2a$11$...` lexes as a variable and `parse.go` rescues bcrypt
   hashes. Variables are never expanded inside quotes (nats-server-lsp 956d922),

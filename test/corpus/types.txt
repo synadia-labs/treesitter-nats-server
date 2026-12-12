@@ -113,7 +113,7 @@ max_mem: 1GB
     value: (number)))
 
 ===
-Duration is an unquoted string (lexString), not a number
+Duration: an unquoted string to the lexer, its own node here
 ===
 ping_interval: 30s
 ---
@@ -121,11 +121,10 @@ ping_interval: 30s
 (source_file
   (pair
     key: (identifier)
-    value: (string
-      (bare_string))))
+    value: (duration)))
 
 ===
-Duration with ms suffix is an unquoted string
+Duration with ms suffix
 ===
 write_deadline: 100ms
 ---
@@ -133,8 +132,7 @@ write_deadline: 100ms
 (source_file
   (pair
     key: (identifier)
-    value: (string
-      (bare_string))))
+    value: (duration)))
 
 ===
 Simple array

@@ -16,7 +16,8 @@
 // - statements ended by newline, ';' or ','
 // - values: "double" (escapes) and 'single' (raw) quoted strings, raw block
 //   strings ( ... ) closed by ')' alone on a line, unquoted strings, booleans,
-//   integers with size suffixes, floats, ISO 8601 Zulu datetimes, $variables,
+//   integers with size suffixes, floats, ISO 8601 Zulu datetimes, unquoted
+//   strings shaped like Go durations (our own duration node), $variables,
 //   arrays and maps
 // - include directives
 
@@ -40,6 +41,10 @@ module.exports = grammar({
     // still expected: `listen: :4222` has a value that starts with ':'.
     "=",
     ":",
+    // An unquoted value shaped like a Go duration (30s, 1h30m, 100ms).  The
+    // lexer calls it a string; option handlers parse it with
+    // time.ParseDuration.  A separate node lets editors highlight it.
+    $.duration,
   ],
 
   rules: {
@@ -108,6 +113,7 @@ module.exports = grammar({
         $.number,
         $.boolean,
         $.datetime,
+        $.duration,
         $.variable_reference,
         $.array
       ),

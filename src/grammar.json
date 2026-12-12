@@ -246,6 +246,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "duration"
+        },
+        {
+          "type": "SYMBOL",
           "name": "variable_reference"
         },
         {
@@ -422,6 +426,10 @@
     {
       "type": "STRING",
       "value": ":"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "duration"
     }
   ],
   "inline": [],

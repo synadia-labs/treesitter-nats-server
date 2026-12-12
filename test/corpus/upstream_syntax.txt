@@ -373,3 +373,54 @@ include_dir: /tmp
     (identifier)
     (string
       (bare_string))))
+
+===
+Durations: Go time.ParseDuration shapes, unquoted only
+===
+a: 30s
+b: 1h30m
+c: 5m30s
+d: 1.5h
+e: 250µs
+f: "30s"
+g: 2m
+h: 3des
+i: 10d
+j: [1s, 2s]
+---
+
+(source_file
+  (pair
+    (identifier)
+    (duration))
+  (pair
+    (identifier)
+    (duration))
+  (pair
+    (identifier)
+    (duration))
+  (pair
+    (identifier)
+    (duration))
+  (pair
+    (identifier)
+    (duration))
+  (pair
+    (identifier)
+    (string))
+  (pair
+    (identifier)
+    (number))
+  (pair
+    (identifier)
+    (string
+      (bare_string)))
+  (pair
+    (identifier)
+    (string
+      (bare_string)))
+  (pair
+    (identifier)
+    (array
+      (duration)
+      (duration))))

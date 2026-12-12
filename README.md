@@ -15,7 +15,8 @@ The grammar handles the full NATS server configuration format:
 - **Terminators**: newline, `;` or `,`
 - **Arrays**: `[value1, value2]` with commas or newlines, comments allowed between values
 - **Strings**: `"..."` with escape sequences, `'...'` raw, `( ... )` raw multi-line blocks, and unquoted strings (URLs, paths, IP addresses, subjects)
-- **Numbers**: integers and floats; integers may carry size suffixes (`k`, `MB`, `GiB`, `p`, `e`, ...). Durations such as `30s` are unquoted strings to nats-server's lexer, and are parsed as such
+- **Numbers**: integers and floats; integers may carry size suffixes (`k`, `MB`, `GiB`, `p`, `e`, ...)
+- **Durations**: unquoted `30s`, `1h30m`, `100ms` get their own `duration` node (highlighted as a number). To nats-server's lexer they are strings that option handlers parse with Go's `time.ParseDuration`; note that `2m` is the integer 2,000,000 to the lexer, not two minutes
 - **Datetimes**: ISO 8601 Zulu, `2024-01-15T12:00:00Z`
 - **Booleans**: `true`/`false`, `yes`/`no`, `on`/`off` (case insensitive)
 - **Variables**: `$VARNAME` references (bcrypt hashes such as `$2a$11$...` are strings)
@@ -75,6 +76,7 @@ source_file
 │       ├── number       42, -1, 3.14, 1GB, 2MiB
 │       ├── boolean      true/false/yes/no/on/off
 │       ├── datetime     2024-01-15T12:00:00Z
+│       ├── duration     30s, 1h30m, 100ms
 │       ├── variable_reference  $VARNAME
 │       └── array        [...]
 ├── block_definition     name { ... }
