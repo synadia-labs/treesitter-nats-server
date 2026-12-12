@@ -1,2 +1,2 @@
-github.com/nats-io/nats-server/v2 v2.12.1-0.20260312233607-c02fd9cabb63 h1:9IVdz40YuX1OhVtmYWpxoNTqhxYBUYn6Zsc2Tq6KPYY=
-github.com/nats-io/nats-server/v2 v2.12.1-0.20260312233607-c02fd9cabb63/go.mod h1:JQDAKcwdXs0NRhvYO31dzsXkzCyDkOBS7SKU3Nozu14=
+github.com/nats-io/nats-server/v2 v2.15.1-0.20261211141708-01e4ab570473 h1:yd76RULYF2tQX5aW0p78/4KLe5CAyOoK+KIJqxVAcio=
+github.com/nats-io/nats-server/v2 v2.15.1-0.20261211141708-01e4ab570473/go.mod h1:1PBT0bhOPYOwhuUAA8U08uqth8eoT5FpqhUvgmGNHsw=

@@ -17,7 +17,8 @@
 //	SEMANTIC the input lexed and parsed, but conf.Parse failed later for a
 //	         reason the grammar cannot see (undefined $variable, missing
 //	         include file, integer out of range, ...).  Treat as valid syntax.
-//	INVALID  the upstream lexer rejected the input ("Parse error on line ...")
+//	INVALID  the upstream lexer rejected the input ("Parse error on line ..."),
+//	         or the parser found a key with no value ("config is invalid")
 package main
 
 import (
@@ -43,7 +44,9 @@ func verdict(src string) (string, string) {
 		return "VALID", ""
 	}
 	msg := err.Error()
-	if strings.HasPrefix(msg, "Parse error on line") {
+	// "Parse error on line" is a lexer error.  "config is invalid" is the
+	// parser rejecting a key with no value at end of input; also syntax.
+	if strings.HasPrefix(msg, "Parse error on line") || strings.HasPrefix(msg, "config is invalid") {
 		return "INVALID", msg
 	}
 	return "SEMANTIC", msg

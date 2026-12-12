@@ -5,5 +5,5 @@
 #
 # The initial value is inferred, not recorded: it is the last nats-server main
 # commit before this grammar was written on 2026-03-13.
-commit=c02fd9cabb63051dfac791c80078da20f7d7fd84
-date=2026-03-12
+commit=01e4ab5704734c36329c98e4297ead38a6333da4
+date=2026-12-11
