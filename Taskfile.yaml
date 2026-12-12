@@ -120,10 +120,11 @@ tasks:
       - task: ci:check-github
 
   ci:test:
-    desc: Build, test, and parse examples (used in CI)
+    desc: Build, test, parse examples, and check upstream conformance (used in CI)
     cmds:
       - task: test
       - task: test:parse-examples
+      - task: test:upstream
 
   ci:check-github:
     desc: Validate GitHub Actions workflows with zizmor
