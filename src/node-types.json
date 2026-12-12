@@ -24,6 +24,10 @@
           "named": true
         },
         {
+          "type": "datetime",
+          "named": true
+        },
+        {
           "type": "number",
           "named": true
         },
@@ -86,6 +90,10 @@
           {
             "type": "identifier",
             "named": true
+          },
+          {
+            "type": "quoted_key",
+            "named": true
           }
         ]
       }
@@ -128,6 +136,10 @@
           {
             "type": "identifier",
             "named": true
+          },
+          {
+            "type": "quoted_key",
+            "named": true
           }
         ]
       },
@@ -141,6 +153,10 @@
           },
           {
             "type": "boolean",
+            "named": true
+          },
+          {
+            "type": "datetime",
             "named": true
           },
           {
@@ -168,6 +184,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "block",
+          "named": true
+        },
         {
           "type": "block_definition",
           "named": true
@@ -198,6 +218,10 @@
         {
           "type": "bare_string",
           "named": true
+        },
+        {
+          "type": "block_string",
+          "named": true
         }
       ]
     }
@@ -208,6 +232,10 @@
   },
   {
     "type": ":",
+    "named": false
+  },
+  {
+    "type": ";",
     "named": false
   },
   {
@@ -227,11 +255,19 @@
     "named": true
   },
   {
+    "type": "block_string",
+    "named": true
+  },
+  {
     "type": "boolean",
     "named": true
   },
   {
     "type": "comment",
+    "named": true
+  },
+  {
+    "type": "datetime",
     "named": true
   },
   {
@@ -244,6 +280,10 @@
   },
   {
     "type": "number",
+    "named": true
+  },
+  {
+    "type": "quoted_key",
     "named": true
   },
   {

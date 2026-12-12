@@ -9,15 +9,20 @@ Provides syntax highlighting, code folding, indentation, and structural navigati
 The grammar handles the full NATS server configuration format:
 
 - **Comments**: `#` and `//` line comments
-- **Key-value pairs**: with `=` or `:` separators
-- **Blocks**: `cluster { }`, `jetstream { }`, `tls { }`, etc.
-- **Nested blocks**: arbitrary nesting depth
-- **Arrays**: `[value1, value2]` with commas or newlines
-- **Strings**: quoted `"..."` with escape sequences, and unquoted bare strings (URLs, paths, IP addresses)
-- **Numbers**: integers, floats, with size suffixes (`KB`, `MB`, `GB`, `TB`) and duration suffixes (`ns`, `us`, `ms`, `s`, `m`, `h`, `d`)
+- **Key-value pairs**: with `=`, `:` or plain whitespace as the separator
+- **Keys**: bare (anything up to whitespace, `=` or `:`, so `foo-bar`, `$SYS`, `prod-に`) or quoted with `"` or `'`
+- **Blocks**: `cluster { }`, `jetstream { }`, `tls { }`, etc.; nesting to any depth; a top-level `{ }` wrapper, so plain JSON parses
+- **Terminators**: newline, `;` or `,`
+- **Arrays**: `[value1, value2]` with commas or newlines, comments allowed between values
+- **Strings**: `"..."` with escape sequences, `'...'` raw, `( ... )` raw multi-line blocks, and unquoted strings (URLs, paths, IP addresses, subjects)
+- **Numbers**: integers and floats; integers may carry size suffixes (`k`, `MB`, `GiB`, `p`, `e`, ...). Durations such as `30s` are unquoted strings to nats-server's lexer, and are parsed as such
+- **Datetimes**: ISO 8601 Zulu, `2024-01-15T12:00:00Z`
 - **Booleans**: `true`/`false`, `yes`/`no`, `on`/`off` (case insensitive)
-- **Variables**: `$VARNAME` references
+- **Variables**: `$VARNAME` references (bcrypt hashes such as `$2a$11$...` are strings)
 - **Include directives**: `include ./path/to/file.conf`
+
+The grammar is checked against nats-server's own parser; see
+[Staying in sync with nats-server](#staying-in-sync-with-nats-server).
 
 ## Quick Start
 
@@ -63,16 +68,18 @@ sudo make install
 source_file
 ├── comment              # or // line comments
 ├── include_directive    include <path>
-├── pair                 key = value  or  key: value
-│   ├── key              identifier
+├── pair                 key = value,  key: value,  key value
+│   ├── key              identifier | quoted_key
 │   └── value
-│       ├── string       "quoted" or bare/unquoted
-│       ├── number       42, 3.14, 1GB, 30s
+│       ├── string       "double", 'single', ( block ), or bare_string
+│       ├── number       42, -1, 3.14, 1GB, 2MiB
 │       ├── boolean      true/false/yes/no/on/off
+│       ├── datetime     2024-01-15T12:00:00Z
 │       ├── variable_reference  $VARNAME
 │       └── array        [...]
-└── block_definition     name { ... }
-    └── block            { statements... }
+├── block_definition     name { ... }
+│   └── block            { statements... }
+└── block                top-level { ... } (JSON style)
 ```
 
 ## Language Bindings
@@ -94,6 +101,16 @@ See the [`examples/`](examples/) directory for sample configuration files:
 - `cluster.conf` — Cluster with routes and TLS
 - `jetstream.conf` — JetStream with accounts
 - `full.conf` — Comprehensive configuration
+
+## Staying in sync with nats-server
+
+The authority on config syntax is nats-server's `conf` package. A small Go
+tool, `tools/upstream-oracle`, runs that parser at the commit recorded in
+`.nats-server-sync`, and `task test:upstream` (run in CI) checks that every
+input nats-server accepts also parses here: our probes, the inputs from
+upstream's own lexer and parser tests, and optionally every `.conf` file in a
+nats-server checkout. The update procedure is
+[`.claude/skills/sync-with-nats-server/SKILL.md`](.claude/skills/sync-with-nats-server/SKILL.md).
 
 ## License
 

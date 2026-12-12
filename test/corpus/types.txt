@@ -3,6 +3,7 @@ Boolean true
 ===
 debug: true
 ---
+
 (source_file
   (pair
     key: (identifier)
@@ -13,6 +14,7 @@ Boolean false
 ===
 debug: false
 ---
+
 (source_file
   (pair
     key: (identifier)
@@ -23,6 +25,7 @@ Boolean yes
 ===
 debug: yes
 ---
+
 (source_file
   (pair
     key: (identifier)
@@ -33,6 +36,7 @@ Boolean no
 ===
 debug: no
 ---
+
 (source_file
   (pair
     key: (identifier)
@@ -44,6 +48,7 @@ Boolean on/off
 trace: on
 debug: off
 ---
+
 (source_file
   (pair
     key: (identifier)
@@ -57,6 +62,7 @@ Integer
 ===
 port: 4222
 ---
+
 (source_file
   (pair
     key: (identifier)
@@ -67,6 +73,7 @@ Negative integer
 ===
 offset: -1
 ---
+
 (source_file
   (pair
     key: (identifier)
@@ -77,6 +84,7 @@ Float
 ===
 rate: 0.5
 ---
+
 (source_file
   (pair
     key: (identifier)
@@ -87,6 +95,7 @@ Number with size suffix KB
 ===
 max_payload: 64KB
 ---
+
 (source_file
   (pair
     key: (identifier)
@@ -97,30 +106,35 @@ Number with size suffix GB
 ===
 max_mem: 1GB
 ---
+
 (source_file
   (pair
     key: (identifier)
     value: (number)))
 
 ===
-Number with duration suffix
+Duration is an unquoted string (lexString), not a number
 ===
 ping_interval: 30s
 ---
+
 (source_file
   (pair
     key: (identifier)
-    value: (number)))
+    value: (string
+      (bare_string))))
 
 ===
-Number with ms duration suffix
+Duration with ms suffix is an unquoted string
 ===
 write_deadline: 100ms
 ---
+
 (source_file
   (pair
     key: (identifier)
-    value: (number)))
+    value: (string
+      (bare_string))))
 
 ===
 Simple array
@@ -130,6 +144,7 @@ routes: [
   nats-route://server2:6222
 ]
 ---
+
 (source_file
   (pair
     key: (identifier)
@@ -144,6 +159,7 @@ Array with commas
 ===
 tags: ["web", "prod", "us-east"]
 ---
+
 (source_file
   (pair
     key: (identifier)
@@ -157,6 +173,7 @@ IP address value
 ===
 host: 127.0.0.1
 ---
+
 (source_file
   (pair
     key: (identifier)
@@ -168,6 +185,7 @@ Quoted string with escapes
 ===
 password: "p@ss\"word"
 ---
+
 (source_file
   (pair
     key: (identifier)

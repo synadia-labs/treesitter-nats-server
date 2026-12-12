@@ -2,3 +2,4 @@
 # One per line: "<file basename> <reason>".  Every entry needs a reason that
 # a reviewer can check against conf/lex.go.  Keep this list short: the default
 # answer to a FALSE-ERROR is to fix the grammar.
+lex_test_92767039.conf "foo = bar'": lexString ends an unquoted value at a single quote and silently drops it. An upstream quirk, not modelled.

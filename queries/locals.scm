@@ -1,12 +1,13 @@
 ; Local variable scoping for NATS server configuration files
+;
+; conf/parse.go: any key = value pair defines a variable visible in its own
+; block and in nested blocks; lookups fall back to parent scopes and then to
+; the environment.  Variables are never expanded inside quoted strings.
 
-; The source file is the root scope
 (source_file) @local.scope
+(block) @local.scope
 
-; Key-value pair at root level can define a variable
-(source_file
-  (pair
-    key: (identifier) @local.definition))
+(pair
+  key: (identifier) @local.definition)
 
-; Variable references
 (variable_reference) @local.reference
